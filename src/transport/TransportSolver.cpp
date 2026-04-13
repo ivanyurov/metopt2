@@ -78,54 +78,6 @@ void TransportSolver::log(const std::string& message, std::vector<std::string>* 
         log_ptr->push_back(message);
 }
 
-static TransportProblem createExpandedProblem(const TransportProblem& original) {
-    if (!original.hasPenalties()) {
-        return original.balance();
-    }
-
-    const size_t m = original.numSuppliers();
-    const size_t n = original.numConsumers();
-
-    const size_t m_expanded = m + 1;
-    const size_t n_expanded = n + 1;
-
-    std::vector<double> supplies(m_expanded);
-    std::vector<double> demands(n_expanded);
-    std::vector<std::vector<double>> costs(m_expanded, std::vector<double>(n_expanded, 0.0));
-
-    for (size_t i = 0; i < m; ++i) {
-        supplies[i] = original.supplies()[i];
-    }
-
-    double dummy_supply = 0.0;
-    for (size_t j = 0; j < n; ++j) {
-        double max_shortage = original.demands()[j] - original.penaltyThresholds()->at(j);
-        dummy_supply += std::max(0.0, max_shortage);
-    }
-    supplies[m] = dummy_supply;
-
-    for (size_t j = 0; j < n; ++j) {
-        demands[j] = original.demands()[j];
-    }
-
-    demands[n] = original.totalSupply() + dummy_supply - original.totalDemand();
-
-    for (size_t i = 0; i < m; ++i) {
-        for (size_t j = 0; j < n; ++j) {
-            costs[i][j] = original.costs()[i][j];
-        }
-        costs[i][n] = 0.0;
-    }
-
-    for (size_t j = 0; j < n; ++j) {
-        costs[m][j] = original.penaltyRates()->at(j);
-    }
-    costs[m][n] = 0.0;
-
-    TransportProblem expanded(supplies, demands, costs);
-    return expanded;
-}
-
 static std::vector<std::vector<double>> extractOriginalPlan(const std::vector<std::vector<double>>& expanded_plan,
                                                             size_t original_m, size_t original_n) {
     std::vector<std::vector<double>> original_plan(original_m, std::vector<double>(original_n, 0.0));
@@ -652,12 +604,12 @@ TransportSolution TransportSolver::solve(const TransportProblem& problem, bool v
         std::cout << std::string(60, '=') << "\n";
     }
 
-    TransportProblem expanded = createExpandedProblem(problem);
+    TransportProblem expanded = TransportProblem::createExpandedProblem(problem);
 
     if (verbose && problem.hasPenalties()) {
         std::cout << "[INFO] Создана расширенная задача с фиктивным поставщиком для штрафов\n";
         std::cout << "       Поставщиков: " << expanded.numSuppliers() << " (оригинальных: " << problem.numSuppliers()
-                  << ")\n";
+                  << " + 1 штрафной + 1 балансировочный)\n";
         std::cout << "       Потребителей: " << expanded.numConsumers() << " (оригинальных: " << problem.numConsumers()
                   << ")\n";
     }
@@ -697,9 +649,15 @@ TransportSolution TransportSolver::solve(const TransportProblem& problem, bool v
 
     original_solution.penalty_cost = 0.0;
     if (problem.hasPenalties()) {
-        const size_t dummy_idx = expanded.numSuppliers() - 1;
-        for (size_t j = 0; j < problem.numConsumers(); ++j) {
-            original_solution.penalty_cost += expanded_solution.shipments[dummy_idx][j] * problem.penaltyRates()->at(j);
+        // Штрафы = поставки от фиктивного поставщика (строка m) по штрафным ставкам
+        const size_t m = problem.numSuppliers();
+        const size_t n = problem.numConsumers();
+        const size_t penalty_row = m; // фиктивный поставщик для штрафов
+        for (size_t j = 0; j < n; ++j) {
+            if (penalty_row < expanded.numSuppliers() && j < expanded.numConsumers()) {
+                original_solution.penalty_cost +=
+                    expanded_solution.shipments[penalty_row][j] * problem.penaltyRates()->at(j);
+            }
         }
     }
 

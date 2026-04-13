@@ -154,15 +154,20 @@ inline TransportSolution solve_transport_with_modi(const TransportProblem& probl
     }
 
     if (verbose && !problem.isBalanced()) {
-        std::cout << "Problem is not balanced. Balancing..." << std::endl;
+        std::cout << "Problem is not balanced. Creating expanded problem with penalty suppliers...\n";
     }
 
-    TransportProblem balanced = problem.balance();
+    // Для задач со штрафами createExpandedProblem сам балансирует
+    // Для задач без штрафов — используем balance()
     if (printSolution) {
-        balanced.print("Balanced Problem");
+        problem.print("Input Problem");
     }
 
     auto result = TransportSolver::solve(problem, verbose);
+
+    if (printSolution) {
+        result.print("Optimal Transportation Plan (MODI)", &problem);
+    }
 
     return result;
 }
@@ -224,18 +229,46 @@ inline std::optional<TransportSolution> solve_transport_with_simplex(const Trans
 
 inline std::optional<double> solve_transport_problem(const TransportProblem& original_problem,
                                                      bool printSolution = false, bool verbose = false) {
-    const auto sol1 = solve_transport_with_modi(original_problem, printSolution, verbose);
-    const auto sol2_opt = solve_transport_with_simplex(original_problem, printSolution, verbose);
-    if (!sol2_opt) {
-        return std::nullopt;
+    // Для задач без штрафов — считаем начальный план отдельно
+    TransportProblem balanced_for_nwa = original_problem.balance();
+    double initial_cost = 0.0;
+    if (!original_problem.hasPenalties()) {
+        TransportSolution initial_nwa = TransportSolver::solveNorthwestCorner(balanced_for_nwa, false);
+        for (size_t i = 0; i < initial_nwa.shipments.size(); ++i)
+            for (size_t j = 0; j < initial_nwa.shipments[i].size(); ++j)
+                initial_cost += balanced_for_nwa.costs()[i][j] * initial_nwa.shipments[i][j];
+    } else {
+        TransportProblem expanded = TransportProblem::createExpandedProblem(original_problem);
+        TransportSolution initial_nwa = TransportSolver::solveNorthwestCorner(expanded, false);
+        for (size_t i = 0; i < initial_nwa.shipments.size(); ++i)
+            for (size_t j = 0; j < initial_nwa.shipments[i].size(); ++j)
+                initial_cost += expanded.costs()[i][j] * initial_nwa.shipments[i][j];
     }
-    const auto sol2 = *sol2_opt;
 
-    const auto [avg, err, precision] = get_val_with_err(sol1.total_cost, sol2.total_cost);
+    const auto sol1 = solve_transport_with_modi(original_problem, printSolution, verbose);
+
+    // Симплекс — только для задач без штрафов
+    double simplex_cost = sol1.total_cost;
+    if (!original_problem.hasPenalties()) {
+        const auto sol2_opt = solve_transport_with_simplex(original_problem, printSolution, verbose);
+        if (sol2_opt) {
+            simplex_cost = sol2_opt->total_cost;
+        }
+    }
+
+    const auto [avg, err, precision] = get_val_with_err(sol1.total_cost, simplex_cost);
     if (printSolution) {
         std::cout << "\n=== Comparison ===" << std::endl;
-        std::cout << "NWA + potentials cost:    " << sol1.total_cost << "\n";
-        std::cout << "Simplex cost: " << sol2.total_cost << "\n";
+        std::cout << "Initial plan cost (NWA):  " << initial_cost << "\n";
+        std::cout << "Optimized (MODI) cost:    " << sol1.total_cost << "\n";
+        if (original_problem.hasPenalties()) {
+            std::cout << "Simplex: skipped (penalties enabled)\n";
+        } else {
+            std::cout << "Simplex cost: " << simplex_cost << "\n";
+        }
+        std::cout << "Improvement: " << (initial_cost - sol1.total_cost) << " ("
+                  << std::fixed << std::setprecision(1) << (initial_cost - sol1.total_cost) / initial_cost * 100 << "%)"
+                  << std::endl;
         std::cout << "Final average cost: " << std::fixed << std::setprecision(precision) << avg << " +- " << err
                   << std::endl;
         std::cout << "Relative error: " << std::fixed << std::setprecision(2) << err / avg << std::endl;

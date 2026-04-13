@@ -2,10 +2,21 @@
 #include <iostream>
 #include <string>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "lib.hpp"
 #include "linear/solvers/SimplexSolver.hpp"
 #include "transport/TransportProblem.hpp"
 #include "transport/TransportSolver.hpp"
+
+void setup_console_encoding() {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
+}
 
 void print_usage(const char* program_name) {
     std::cout << "Usage: " << program_name << " [options] [filename]" << std::endl;
@@ -17,49 +28,9 @@ void print_usage(const char* program_name) {
     std::cout << "If no filename is provided, reads from console." << std::endl;
 }
 
-// void demonstrate_cycle(const TransportProblem& problem) {
-//     std::cout << "\n========== CYCLE DEMONSTRATION ==========" << std::endl;
-//
-//     TransportProblem balanced = problem.balance();
-//
-//     auto nwResult = NorthwestCorner::solve(balanced, false);
-//     if (!nwResult.success) {
-//         std::cout << "ERROR: Failed to find initial plan" << std::endl;
-//         return;
-//     }
-//
-//     std::vector<double> u(balanced.m, 0.0);
-//     std::vector<double> v(balanced.n, 0.0);
-//     MODISolver::computePotentials(balanced, nwResult.basis, u, v);
-//
-//     std::cout << "\nPotentials:" << std::endl;
-//     MODISolver::printPotentials(u, v);
-//
-//     std::cout << "\nDeltas (free cells):" << std::endl;
-//     MODISolver::printDeltas(balanced, nwResult.basis, u, v);
-//
-//     auto enteringCell = MODISolver::findEnteringCell(balanced, nwResult.basis, u, v);
-//     if (enteringCell) {
-//         std::cout << "\nEntering cell: (A" << (enteringCell->first + 1)
-//                   << ", B" << (enteringCell->second + 1) << ")" << std::endl;
-//
-//         auto cycle = MODISolver::findCycle(enteringCell->first, enteringCell->second, nwResult.basis, TODO, TODO);
-//
-//         std::cout << "\nCycle:" << std::endl;
-//         MODISolver::printCycle(cycle, nwResult.plan);
-//
-//         std::cout << "\nApplying cycle..." << std::endl;
-//         std::vector<std::vector<double>> newPlan = nwResult.plan;
-//         size_t leavingIndex;
-//         MODISolver::applyCycle(newPlan, cycle, leavingIndex);
-//
-//         std::cout << "After cycle (leaving basis cell index: " << leavingIndex << "):" << std::endl;
-//         TransportProblem::printPlan(newPlan);
-//         std::cout << "New cost: " << balanced.calculateCost(newPlan) << std::endl;
-//     }
-// }
-
 int main(int argc, char* argv[]) {
+    setup_console_encoding();
+
     bool verbose = false;
     std::string filename;
 
@@ -95,10 +66,6 @@ int main(int argc, char* argv[]) {
     // solve_transport_with_simplex(problem, true, verbose);
 
     solve_transport_problem(problem, true, verbose);
-
-    if (verbose) {
-        // demonstrate_cycle(problem);
-    }
 
     std::cout << "\n========================================" << std::endl;
     std::cout << "Done!" << std::endl;

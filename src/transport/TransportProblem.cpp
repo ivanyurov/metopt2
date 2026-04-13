@@ -106,47 +106,63 @@ double TransportProblem::calculatePenaltyCost(const std::vector<std::vector<doub
 
 TransportProblem TransportProblem::createExpandedProblem(const TransportProblem& original) {
     if (!original.hasPenalties()) {
-        return original.balance(); // если штрафов нет, просто балансируем
+        return original.balance();
     }
 
     const size_t m = original.numSuppliers();
     const size_t n = original.numConsumers();
+    const double totalSupply = original.totalSupply();
+    const double totalDemand = original.totalDemand();
 
-    const size_t m_expanded = m + 1;
-    const size_t n_expanded = n + 1;
+    // Один фиктивный поставщик для штрафов: может "недовезти" до порога каждого потребителя
+    double penalty_supply = 0.0;
+    for (size_t j = 0; j < n; ++j) {
+        penalty_supply += std::max(0.0, original.demands_[j] - original.penalty_thresholds_->at(j));
+    }
+
+    // Общий supply = реальные + штрафной
+    const double total_supply_with_penalty = totalSupply + penalty_supply;
+
+    // Если supply > demand: излишек идёт в фиктивного потребителя
+    // Фиктивный потребитель должен поглотить: (totalSupply - totalDemand) + penalty_supply
+    const double dummy_consumer_demand = total_supply_with_penalty - totalDemand;
+    const bool has_dummy_consumer = (dummy_consumer_demand > 1e-9);
+
+    const size_t m_expanded = m + 1; // m реальных + 1 штрафной
+    const size_t n_expanded = n + (has_dummy_consumer ? 1 : 0);
 
     std::vector<double> supplies(m_expanded);
     std::vector<double> demands(n_expanded);
     std::vector<std::vector<double>> costs(m_expanded, std::vector<double>(n_expanded, 0.0));
 
+    // 1. Реальные поставщики
     for (size_t i = 0; i < m; ++i) {
         supplies[i] = original.supplies_[i];
-    }
-
-    double dummy_supply = 0.0;
-    for (size_t j = 0; j < n; ++j) {
-        double max_shortage = original.demands_[j] - original.penalty_thresholds_->at(j);
-        dummy_supply += std::max(0.0, max_shortage);
-    }
-    supplies[m] = dummy_supply;
-
-    for (size_t j = 0; j < n; ++j) {
-        demands[j] = original.demands_[j];
-    }
-
-    demands[n] = original.totalSupply() + dummy_supply - original.totalDemand();
-
-    for (size_t i = 0; i < m; ++i) {
         for (size_t j = 0; j < n; ++j) {
             costs[i][j] = original.costs_[i][j];
         }
-        costs[i][n] = 0.0;
+        if (has_dummy_consumer) {
+            costs[i][n] = 0.0;
+        }
     }
 
+    // 2. Фиктивный поставщик для штрафов (строка m): penalty_rate[j] для каждого потребителя
+    const size_t penalty_row = m;
+    supplies[penalty_row] = penalty_supply;
     for (size_t j = 0; j < n; ++j) {
-        costs[m][j] = original.penalty_rates_->at(j);
+        costs[penalty_row][j] = original.penalty_rates_->at(j);
     }
-    costs[m][n] = 0.0;
+    if (has_dummy_consumer) {
+        costs[penalty_row][n] = 0.0;
+    }
+
+    // Спрос
+    for (size_t j = 0; j < n; ++j) {
+        demands[j] = original.demands_[j];
+    }
+    if (has_dummy_consumer) {
+        demands[n] = dummy_consumer_demand;
+    }
 
     return {supplies, demands, costs};
 }

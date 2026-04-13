@@ -8,7 +8,7 @@
 #include "transport/TransportProblem.hpp"
 #include "transport/TransportSolver.hpp"
 
-const std::string TASKS_FOLDER = "../../tasks/transport/";
+const std::string TASKS_FOLDER = "C:/VScode/code/cpp/metopt/tasks/transport/";
 constexpr auto EPS = 1e-6; // Допуск для сравнения cost (симплекс vs MODI)
 constexpr auto EPS_PLAN = 1e-4; // Допуск для сравнения плана перевозок
 
@@ -122,18 +122,20 @@ TEST(TransportProblemTest, ToLinearProgram_Basic) {
 
 TEST(TransportProblemTest, ToLinearProgram_WithPenalties) {
     TransportProblem problem = Create4x4WithPenalties();
-    auto lp = problem.toLinearProgram();
+    auto expanded = TransportProblem::createExpandedProblem(problem);
+    auto lp = expanded.toLinearProgram();
 
-    // 4x4 = 16 переменных x[i][j]
-    EXPECT_EQ(lp.num_variables(), 16);
+    // 5x5 = 25 переменных x[i][j] (добавлен фиктивный поставщик)
+    EXPECT_EQ(lp.num_variables(), 25);
 
-    // 4 поставщика + 3 потребителя = 7 ограничений
-    EXPECT_EQ(lp.num_constraints(), 7);
+    // 5 поставщиков + 4 потребителя = 9 ограничений
+    EXPECT_EQ(lp.num_constraints(), 9);
 
-    // Целевая функция должна включать коэффициенты штрафов
+    // Целевая функция должна включать штрафы в стоимости фиктивного поставщика
     const auto& obj = lp.objective();
+    // Последний ряд (фиктивный поставщик) имеет стоимости = штрафам
     for (size_t j = 0; j < 4; ++j) {
-        EXPECT_GT(obj[16 + j], 0); // коэффициенты штрафов > 0
+        EXPECT_GT(obj[4 * 5 + j], 0); // штрафы > 0
     }
 }
 
